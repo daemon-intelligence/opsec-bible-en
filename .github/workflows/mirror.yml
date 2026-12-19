@@ -1,0 +1,97 @@
+# Daily mirror of The OPSEC Bible: tools/build.sh fetches the original sources from the authors'
+# Forgejo over Tor, applies this mirror's changes, builds the site with the authors' own MkDocs
+# configuration and checks it; the workflow then publishes it to GitHub Pages and, when the content
+# changed, attaches an offline archive (site-en.zip) to a new release.
+#
+# Enable once: Settings -> Pages -> Build and deployment -> Source: GitHub Actions.
+# Run by hand: Actions -> Mirror -> Run workflow.
+name: Mirror
+
+on:
+  schedule:
+    - cron: "23 4 * * *" # once a day, 04:23 UTC
+  workflow_dispatch: # Actions -> Mirror -> Run workflow
+
+permissions:
+  contents: write # releases with the offline archive
+  issues: write # "Upstream changes" issues for the translators
+  pages: write
+  id-token: write
+
+concurrency:
+  group: mirror
+  cancel-in-progress: false
+
+# Site, archive and release addresses are derived from GITHUB_REPOSITORY in tools/mirror-patch.mjs.
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Start Tor
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq tor
+          sudo systemctl start tor || sudo service tor start
+
+      - name: Restore upstream sources
+        uses: actions/cache/restore@v6
+        with:
+          path: src
+          key: src-${{ github.run_id }}
+          restore-keys: src-
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+
+      # Everything else is the same script you can run on your own computer (see README).
+      - name: Build the mirror
+        id: changes
+        run: bash tools/build.sh
+
+      - name: Save upstream sources
+        if: always() && hashFiles('src/mkdocs.yml') != ''
+        uses: actions/cache/save@v6
+        with:
+          path: src
+          key: src-${{ github.run_id }}
+
+      - uses: actions/configure-pages@v6
+
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: _site
+
+      - name: Release offline archive (only when the content changed)
+        continue-on-error: true # a failed release must not stop the site from being published
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash tools/release.sh
+
+      - name: Open an issue about changed articles
+        if: steps.changes.outputs.changed != '0' && steps.changes.outputs.changed != ''
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh label create upstream --color 0E8A16 --description "Changes in the authors' sources" 2>/dev/null || true
+          gh issue create --title "Upstream changes $(date -u +%Y-%m-%d): ${{ steps.changes.outputs.changed }} page(s)" \
+            --body-file changes.md --label upstream
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5

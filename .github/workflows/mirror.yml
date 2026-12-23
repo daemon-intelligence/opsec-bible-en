@@ -57,8 +57,10 @@ jobs:
         id: changes
         run: bash tools/build.sh
 
+      # Only after a successful build: the next run compares fresh sources with these, so a failed
+      # build must not save sources whose changes were never announced in an issue.
       - name: Save upstream sources
-        if: always() && hashFiles('src/mkdocs.yml') != ''
+        if: success() && hashFiles('src/mkdocs.yml') != ''
         uses: actions/cache/save@v6
         with:
           path: src

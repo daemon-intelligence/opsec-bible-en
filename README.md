@@ -83,6 +83,8 @@ stays online.
   macOS both are the same folder and the redirect would overwrite the article.
 - **Tab indentation in `mkdocs.yml`** (YAML forbids it, and MkDocs then refuses to build at all) is
   replaced by the indentation of the previous line.
+- **Tags with a colon** in an article's header (`- Productivity: Self-education`) are put in quotes:
+  without them YAML reads the tag as a key and value, and MkDocs refuses to build.
 
 Everything else — text, images, menus, search, the theme — is the authors' own build. All content is
 public domain (CC0), so you can copy, modify and redistribute it.

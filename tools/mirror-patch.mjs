@@ -20,6 +20,8 @@
 //    Linux web server such a link is broken.
 // 7. Tab indentation in mkdocs.yml (YAML forbids it, MkDocs then refuses to build) is replaced by
 //    the indentation of the previous line.
+// 8. Tags with a colon in an article's front matter ("- Productivity: Self-education") are quoted:
+//    unquoted, YAML reads such a tag as a key/value pair and MkDocs refuses the whole build.
 //
 // Settings come from the environment (GitHub Actions sets them), with defaults for local runs:
 //   GITHUB_REPOSITORY, SITE_URL, ZIP_URL, RELEASES_URL.
@@ -224,5 +226,32 @@ Tor site: <code style="word-break:break-all">${ONION}assets/the-offline-opsec-bi
     } else prevIndent = m[1];
   }
   if (fixed) fs.writeFileSync(file, lines.join('\n'));
+}
+// 8. Tags with ": " in front matter. "- Productivity: Self-education" is a mapping in YAML, not a
+//    string, and the tags plugin aborts the whole build on it; such an entry is put in double quotes.
+{
+  let fixed = 0;
+  for (const f of walk(DOCS).filter(f => f.endsWith('.md'))) {
+    const md = read(f);
+    const fm = md.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n/);
+    if (!fm) continue;
+    const lines = fm[1].split('\n');
+    let inTags = false, changed = false;
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
+      if (/^tags\s*:\s*$/.test(line)) { inTags = true; continue; }
+      if (!inTags) continue;
+      const m = line.match(/^(\s*-\s+)(.*?)(\s*)$/);
+      if (!m) { if (/^\S/.test(line)) inTags = false; continue; }
+      const val = m[2];
+      if (/^["'[{]/.test(val) || !/:\s/.test(val)) continue;
+      lines[i] = m[1] + JSON.stringify(val) + m[3];
+      console.log(`tag quoted: docs/${path.relative(DOCS, f).split(path.sep).join('/')}: ${val}`);
+      changed = true;
+      fixed++;
+    }
+    if (changed) fs.writeFileSync(f, md.replace(fm[1], lines.join('\n')));
+  }
+  if (!fixed) console.log('front matter tags: nothing to fix');
 }
 console.log('mirror-patch: done');
